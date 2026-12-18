@@ -46,7 +46,8 @@ struct StageView: View {
         let center = CGPoint(x: CGFloat(state.x) * stageSize.width,
                              y: CGFloat(state.y) * stageSize.height)
         let base = min(stageSize.width, stageSize.height) * 0.30
-        let radius = base * CGFloat(state.scale) / 2
+        // 大きさは scaleEffect で横・縦別々に効かせるため、ここは等倍（scale=1）の寸法で描く
+        let radius = base / 2
         let selected = store.selectedObjectId == obj.id
 
         ZStack {
@@ -55,7 +56,7 @@ struct StageView: View {
                 shapeView(obj: obj, state: state, radius: radius)
             case .text:
                 Text(obj.text.isEmpty ? "文字" : obj.text)
-                    .font(.system(size: 54 * CGFloat(state.scale), weight: .bold))
+                    .font(.system(size: 54, weight: .bold))
                     .foregroundStyle(ShapeGeometry.color(hue: state.hue, sat: state.sat))
                     .lineLimit(1)
             case .group:
@@ -76,6 +77,7 @@ struct StageView: View {
                     .frame(width: radius * 2.3, height: radius * 2.3)
             }
         }
+        .scaleEffect(x: CGFloat(state.scaleX), y: CGFloat(state.scaleY))
         .rotationEffect(.degrees(state.rot))
         .position(center)
         .onTapGesture {

@@ -41,11 +41,13 @@ enum SceneRenderer {
         let center = CGPoint(x: CGFloat(state.x) * stageSize.width,
                              y: CGFloat(state.y) * stageSize.height)
         let base = min(stageSize.width, stageSize.height) * 0.30
-        let radius = base * CGFloat(state.scale) / 2
+        // 大きさは ctx.scaleBy で横・縦別々に効かせるため、ここは等倍（scale=1）の寸法で描く
+        let radius = base / 2
 
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y)
         ctx.rotate(by: CGFloat(state.rot) * .pi / 180)
+        ctx.scaleBy(x: CGFloat(state.scaleX), y: CGFloat(state.scaleY))
 
         switch obj.kind {
         case .shape:
@@ -57,7 +59,7 @@ enum SceneRenderer {
                 ctx.fillPath()
             }
         case .text:
-            let fontSize = min(stageSize.width, stageSize.height) * 0.09 * CGFloat(state.scale)
+            let fontSize = min(stageSize.width, stageSize.height) * 0.09
             let text = obj.text.isEmpty ? "文字" : obj.text
             let color = NSColor(hue: CGFloat(state.hue / 360), saturation: CGFloat(state.sat / 100),
                                 brightness: 0.85, alpha: 1)

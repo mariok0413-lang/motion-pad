@@ -19,10 +19,20 @@ struct XYPadView: View {
     @Binding var xValue: Double
     @Binding var yValue: Double
     var disabled: Bool = false
+    /// 位置パッド専用：値が 0〜1 の外（-1.0〜2.0）まで出られるようにする。
+    /// ステージの画面外に物を置くためのもの。
+    var allowsOverflow: Bool = false
 
     /// ドラッグ開始時点の値（Shift固定の基準）と、固定中の軸。
     @State private var dragOrigin: (x: Double, y: Double)? = nil
     @State private var lockedAxis: PadAxisLock? = nil
+
+    /// パッド内に描くための表示位置（0〜1に収めたもの）と、外に出ているか。
+    private var displayX: Double { min(1, max(0, xValue)) }
+    private var displayY: Double { min(1, max(0, yValue)) }
+    private var isOutside: Bool {
+        xValue < 0 || xValue > 1 || yValue < 0 || yValue > 1
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -50,11 +60,11 @@ struct XYPadView: View {
                     if let axis = lockedAxis {
                         Path { p in
                             if axis == .horizontal {
-                                let y = CGFloat(1 - yValue) * h
+                                let y = CGFloat(1 - displayY) * h
                                 p.move(to: CGPoint(x: 0, y: y))
                                 p.addLine(to: CGPoint(x: w, y: y))
                             } else {
-                                let x = CGFloat(xValue) * w
+                                let x = CGFloat(displayX) * w
                                 p.move(to: CGPoint(x: x, y: 0))
                                 p.addLine(to: CGPoint(x: x, y: h))
                             }
@@ -63,19 +73,27 @@ struct XYPadView: View {
                     }
                     RoundedRectangle(cornerRadius: 6)
                         .stroke(Color.secondary.opacity(0.45), lineWidth: 1)
+                    // 値がパッドの外（画面外の位置）にある間は、点を端に寄せて半透明にする
                     Circle()
-                        .fill(Color.accentColor)
+                        .fill(Color.accentColor.opacity(isOutside ? 0.4 : 1.0))
+                        .overlay(
+                            Circle().stroke(Color.accentColor, lineWidth: isOutside ? 2 : 0)
+                        )
                         .frame(width: 16, height: 16)
                         .shadow(radius: 2)
-                        .position(x: CGFloat(xValue) * w, y: CGFloat(1 - yValue) * h)
+                        .position(x: CGFloat(displayX) * w, y: CGFloat(1 - displayY) * h)
                 }
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { v in
                             guard !disabled else { return }
-                            let nx = min(1, max(0, Double(v.location.x / w)))
-                            let ny = min(1, max(0, 1 - Double(v.location.y / h)))
+                            // 位置パッドは端の外までドラッグできる（値は -1.0〜2.0）。
+                            // 他のパッドは従来どおり 0〜1 に収める。
+                            let lo = allowsOverflow ? -1.0 : 0.0
+                            let hi = allowsOverflow ? 2.0 : 1.0
+                            let nx = min(hi, max(lo, Double(v.location.x / w)))
+                            let ny = min(hi, max(lo, 1 - Double(v.location.y / h)))
                             // ドラッグ開始時点の値を記録する（Shift固定の基準）
                             let origin: (x: Double, y: Double)
                             if let o = dragOrigin {
@@ -133,8 +151,9 @@ struct PadsPanelView: View {
                         .font(.headline)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         XYPadView(title: "位置", xLabel: "横", yLabel: "縦",
-                                  xValue: positionX, yValue: positionY)
-                        XYPadView(title: "サイズ", xLabel: "大きさ", yLabel: "回転",
+                                  xValue: positionX, yValue: positionY,
+                                  allowsOverflow: true)
+                        XYPadView(title: "サイズ", xLabel: "横", yLabel: "縦",
                                   xValue: sizeX, yValue: sizeY)
                         XYPadView(title: "変形", xLabel: "頂点", yLabel: "丸み",
                                   xValue: morphX, yValue: morphY,
@@ -142,7 +161,10 @@ struct PadsPanelView: View {
                         XYPadView(title: "色", xLabel: "色味", yLabel: "濃さ",
                                   xValue: colorX, yValue: colorY)
                     }
+                    rotationRow
                     Text("Shiftを押しながらドラッグすると、横だけ／縦だけに固定できます")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("位置のパッドは、端の外までドラッグすると画面の外にも置けます")
                         .font(.caption).foregroundStyle(.secondary)
                     if isMorphDisabled {
                         Text("立体の図形では「変形」は効きません")
@@ -163,6 +185,27 @@ struct PadsPanelView: View {
         return obj.kind == .shape && obj.shape.isPseudo3D
     }
 
+    // MARK: - 回転（サイズのパッドから独立させたスライダー）
+
+    private var rotationRow: some View {
+        HStack(spacing: 8) {
+            Text("回転").font(.subheadline).bold()
+            Slider(value: rotation, in: -180...180)
+            Text("\(Int((store.editingState?.rot ?? 0).rounded()))°")
+                .font(.caption).monospacedDigit()
+                .frame(width: 42, alignment: .trailing)
+            Button("0°に戻す") {
+                store.updateEditingState { $0.rot = 0 }
+            }
+            .font(.caption)
+        }
+    }
+
+    private var rotation: Binding<Double> {
+        Binding(get: { store.editingState?.rot ?? 0 },
+                set: { v in store.updateEditingState { $0.rot = v } })
+    }
+
     // MARK: - 値の読み取り表示
 
     private var readouts: some View {
@@ -170,7 +213,8 @@ struct PadsPanelView: View {
             Text("いまの値").font(.subheadline).bold()
             if let s = store.editingState {
                 Text("位置　横 \(Int((s.x * 100).rounded()))%　縦 \(Int((s.y * 100).rounded()))%")
-                Text("大きさ \(Int((s.scale * 100).rounded()))%　回転 \(Int(s.rot.rounded()))°")
+                Text("大きさ　横 \(Int((s.scaleX * 100).rounded()))%　縦 \(Int((s.scaleY * 100).rounded()))%")
+                Text("回転 \(Int(s.rot.rounded()))°")
                 Text("頂点 \(s.verts)　丸み \(Int(s.round.rounded()))%")
                 Text("色味 \(Int(s.hue.rounded()))°　濃さ \(Int(s.sat.rounded()))%")
             } else {
@@ -192,12 +236,12 @@ struct PadsPanelView: View {
                 set: { v in store.updateEditingState { $0.y = 1 - v } })
     }
     private var sizeX: Binding<Double> {
-        Binding(get: { ((store.editingState?.scale ?? 1.0) - 0.2) / 2.8 },
-                set: { v in store.updateEditingState { $0.scale = 0.2 + v * 2.8 } })
+        Binding(get: { ((store.editingState?.scaleX ?? 1.0) - 0.2) / 2.8 },
+                set: { v in store.updateEditingState { $0.scaleX = 0.2 + v * 2.8 } })
     }
     private var sizeY: Binding<Double> {
-        Binding(get: { ((store.editingState?.rot ?? 0) + 180) / 360 },
-                set: { v in store.updateEditingState { $0.rot = v * 360 - 180 } })
+        Binding(get: { ((store.editingState?.scaleY ?? 1.0) - 0.2) / 2.8 },
+                set: { v in store.updateEditingState { $0.scaleY = 0.2 + v * 2.8 } })
     }
     private var morphX: Binding<Double> {
         Binding(get: { Double((store.editingState?.verts ?? 4) - 3) / 9.0 },
