@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// イージングパッド：キーフレーム間の動きの加速・減速をカーブで編集する部品。
 /// 正方形の面が「横＝時間の進み、縦＝進み具合」のグラフになっていて、
@@ -9,6 +10,9 @@ import SwiftUI
 struct EasingPadView: View {
     @EnvironmentObject var store: ProjectStore
     @State private var activeHandle: Int? = nil  // ドラッグ中のつまみ（1 or 2）
+    /// ドラッグ開始時点のつまみの値（Shift固定の基準）と、固定中の軸。
+    @State private var dragStartCP: (x: Double, y: Double)? = nil
+    @State private var lockedAxis: PadAxisLock? = nil
 
     /// 編集中の区間（キーフレーム→次のキーフレーム）の情報。
     private var segment: (from: Double, to: Double, easing: Easing)? {
@@ -37,7 +41,7 @@ struct EasingPadView: View {
                 pad(easing: seg.easing)
                 Text(seg.easing.kind == .bounce
                      ? "「弾む」はプリセット専用です。面をドラッグするとカスタムになります。"
-                     : "つまみ（丸）をドラッグするとカーブが曲がり、カスタムになります。")
+                     : "つまみ（丸）をドラッグするとカーブが曲がり、カスタムになります。Shiftを押しながらだと横だけ／縦だけに固定できます。")
                     .font(.caption2).foregroundStyle(.secondary)
             } else {
                 Text("最後のキーフレームには、次の区間がありません")
@@ -137,16 +141,36 @@ struct EasingPadView: View {
                     let d2 = hypot(start.x - CGFloat(easing.cp2x) * w, start.y - CGFloat(1 - easing.cp2y) * h)
                     activeHandle = d1 <= d2 ? 1 : 2
                     // プリセットのまま曲げ始めたらカスタムにする（弾むは ゆっくり入り の形から）
+                    let base = easing.kind == .bounce ? Easing.smooth : easing
+                    // ドラッグ開始時点のつまみの値を記録する（Shift固定の基準）
+                    dragStartCP = activeHandle == 1
+                        ? (base.cp1x, base.cp1y) : (base.cp2x, base.cp2y)
                     if easing.kind != .custom {
-                        let base = easing.kind == .bounce ? Easing.smooth : easing
                         store.updateEditingEasing { e in
                             e = base
                             e.kind = .custom
                         }
                     }
                 }
-                let gx = min(1, max(0, Double(value.location.x / w)))
-                let gy = min(1, max(0, 1 - Double(value.location.y / h)))
+                var gx = min(1, max(0, Double(value.location.x / w)))
+                var gy = min(1, max(0, 1 - Double(value.location.y / h)))
+                if NSEvent.modifierFlags.contains(.shift), let startCP = dragStartCP {
+                    // Shift押下中：開始点から移動量の大きい方の軸だけ動かし、
+                    // もう一方は開始時点の値に固定する（XYパッドと同じ挙動）
+                    if lockedAxis == nil {
+                        let dx = Double(value.translation.width / w)
+                        let dy = -Double(value.translation.height / h)
+                        lockedAxis = abs(dx) >= abs(dy) ? .horizontal : .vertical
+                    }
+                    if lockedAxis == .horizontal {
+                        gy = startCP.y
+                    } else {
+                        gx = startCP.x
+                    }
+                } else {
+                    // Shiftを離したら通常の2軸ドラッグに戻る
+                    lockedAxis = nil
+                }
                 if activeHandle == 1 {
                     store.updateEditingEasing { e in
                         e.kind = .custom
@@ -161,6 +185,8 @@ struct EasingPadView: View {
             }
             .onEnded { _ in
                 activeHandle = nil
+                dragStartCP = nil
+                lockedAxis = nil
             }
     }
 }

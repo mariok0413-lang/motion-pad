@@ -1,8 +1,17 @@
 import SwiftUI
 import AppKit
 
+/// Shiftドラッグで固定する軸。
+enum PadAxisLock {
+    case horizontal
+    case vertical
+}
+
 /// XYパッド：正方形の面で点をドラッグして、横軸と縦軸の2つの値を同時に決める部品。
 /// x は 0（左）〜1（右）、y は 0（下）〜1（上）に正規化した値でやり取りする。
+/// ドラッグ中に Shift を押すと、ドラッグ開始点から見て移動量の大きい方の軸だけに
+/// 動きが固定され、もう一方の軸はドラッグ開始時点の値のままになる。
+/// Shift を離すと通常の2軸ドラッグに戻る。
 struct XYPadView: View {
     let title: String
     let xLabel: String
@@ -10,6 +19,10 @@ struct XYPadView: View {
     @Binding var xValue: Double
     @Binding var yValue: Double
     var disabled: Bool = false
+
+    /// ドラッグ開始時点の値（Shift固定の基準）と、固定中の軸。
+    @State private var dragOrigin: (x: Double, y: Double)? = nil
+    @State private var lockedAxis: PadAxisLock? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -33,6 +46,21 @@ struct XYPadView: View {
                         p.addLine(to: CGPoint(x: w, y: h / 2))
                     }
                     .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                    // Shift固定中のガイド線（固定している軸の向きに、点を通る線を引く）
+                    if let axis = lockedAxis {
+                        Path { p in
+                            if axis == .horizontal {
+                                let y = CGFloat(1 - yValue) * h
+                                p.move(to: CGPoint(x: 0, y: y))
+                                p.addLine(to: CGPoint(x: w, y: y))
+                            } else {
+                                let x = CGFloat(xValue) * w
+                                p.move(to: CGPoint(x: x, y: 0))
+                                p.addLine(to: CGPoint(x: x, y: h))
+                            }
+                        }
+                        .stroke(Color.accentColor.opacity(0.55), lineWidth: 1)
+                    }
                     RoundedRectangle(cornerRadius: 6)
                         .stroke(Color.secondary.opacity(0.45), lineWidth: 1)
                     Circle()
@@ -46,8 +74,40 @@ struct XYPadView: View {
                     DragGesture(minimumDistance: 0)
                         .onChanged { v in
                             guard !disabled else { return }
-                            xValue = min(1, max(0, Double(v.location.x / w)))
-                            yValue = min(1, max(0, 1 - Double(v.location.y / h)))
+                            let nx = min(1, max(0, Double(v.location.x / w)))
+                            let ny = min(1, max(0, 1 - Double(v.location.y / h)))
+                            // ドラッグ開始時点の値を記録する（Shift固定の基準）
+                            let origin: (x: Double, y: Double)
+                            if let o = dragOrigin {
+                                origin = o
+                            } else {
+                                origin = (xValue, yValue)
+                                dragOrigin = origin
+                            }
+                            if NSEvent.modifierFlags.contains(.shift) {
+                                // Shift押下中：開始点から移動量の大きい方の軸だけ動かし、
+                                // もう一方は開始時点の値に固定する
+                                if lockedAxis == nil {
+                                    lockedAxis = abs(nx - origin.x) >= abs(ny - origin.y)
+                                        ? .horizontal : .vertical
+                                }
+                                if lockedAxis == .horizontal {
+                                    xValue = nx
+                                    yValue = origin.y
+                                } else {
+                                    xValue = origin.x
+                                    yValue = ny
+                                }
+                            } else {
+                                // Shiftを離したら通常の2軸ドラッグに戻る
+                                lockedAxis = nil
+                                xValue = nx
+                                yValue = ny
+                            }
+                        }
+                        .onEnded { _ in
+                            dragOrigin = nil
+                            lockedAxis = nil
                         }
                 )
             }
@@ -82,6 +142,8 @@ struct PadsPanelView: View {
                         XYPadView(title: "色", xLabel: "色味", yLabel: "濃さ",
                                   xValue: colorX, yValue: colorY)
                     }
+                    Text("Shiftを押しながらドラッグすると、横だけ／縦だけに固定できます")
+                        .font(.caption).foregroundStyle(.secondary)
                     if isMorphDisabled {
                         Text("立体の図形では「変形」は効きません")
                             .font(.caption).foregroundStyle(.secondary)
