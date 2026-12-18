@@ -1,0 +1,158 @@
+import SwiftUI
+import AppKit
+
+/// XYパッド：正方形の面で点をドラッグして、横軸と縦軸の2つの値を同時に決める部品。
+/// x は 0（左）〜1（右）、y は 0（下）〜1（上）に正規化した値でやり取りする。
+struct XYPadView: View {
+    let title: String
+    let xLabel: String
+    let yLabel: String
+    @Binding var xValue: Double
+    @Binding var yValue: Double
+    var disabled: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(title).font(.subheadline).bold()
+                Spacer()
+                Text(xLabel).font(.caption2).foregroundStyle(.secondary)
+                Text(yLabel).font(.caption2).foregroundStyle(.secondary)
+            }
+            GeometryReader { geo in
+                let w = geo.size.width
+                let h = geo.size.height
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color(nsColor: .controlBackgroundColor))
+                    // 中央の十字線
+                    Path { p in
+                        p.move(to: CGPoint(x: w / 2, y: 0))
+                        p.addLine(to: CGPoint(x: w / 2, y: h))
+                        p.move(to: CGPoint(x: 0, y: h / 2))
+                        p.addLine(to: CGPoint(x: w, y: h / 2))
+                    }
+                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 6)
+                        .stroke(Color.secondary.opacity(0.45), lineWidth: 1)
+                    Circle()
+                        .fill(Color.accentColor)
+                        .frame(width: 16, height: 16)
+                        .shadow(radius: 2)
+                        .position(x: CGFloat(xValue) * w, y: CGFloat(1 - yValue) * h)
+                }
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            guard !disabled else { return }
+                            xValue = min(1, max(0, Double(v.location.x / w)))
+                            yValue = min(1, max(0, 1 - Double(v.location.y / h)))
+                        }
+                )
+            }
+            .frame(height: 142)
+            .opacity(disabled ? 0.45 : 1.0)
+        }
+    }
+}
+
+/// 右側のパネル：4つのXYパッド＋「いまの値」表示＋イージングパッド。
+struct PadsPanelView: View {
+    @EnvironmentObject var store: ProjectStore
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if store.selectedObject == nil {
+                    Text("オブジェクトを選んでください")
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                } else {
+                    Text("パッド（編集中のキーフレーム）")
+                        .font(.headline)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        XYPadView(title: "位置", xLabel: "横", yLabel: "縦",
+                                  xValue: positionX, yValue: positionY)
+                        XYPadView(title: "サイズ", xLabel: "大きさ", yLabel: "回転",
+                                  xValue: sizeX, yValue: sizeY)
+                        XYPadView(title: "変形", xLabel: "頂点", yLabel: "丸み",
+                                  xValue: morphX, yValue: morphY,
+                                  disabled: isMorphDisabled)
+                        XYPadView(title: "色", xLabel: "色味", yLabel: "濃さ",
+                                  xValue: colorX, yValue: colorY)
+                    }
+                    if isMorphDisabled {
+                        Text("立体の図形では「変形」は効きません")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    readouts
+                    Divider()
+                    EasingPadView()
+                }
+            }
+            .padding(12)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var isMorphDisabled: Bool {
+        guard let obj = store.selectedObject else { return false }
+        return obj.kind == .shape && obj.shape.isPseudo3D
+    }
+
+    // MARK: - 値の読み取り表示
+
+    private var readouts: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("いまの値").font(.subheadline).bold()
+            if let s = store.editingState {
+                Text("位置　横 \(Int((s.x * 100).rounded()))%　縦 \(Int((s.y * 100).rounded()))%")
+                Text("大きさ \(Int((s.scale * 100).rounded()))%　回転 \(Int(s.rot.rounded()))°")
+                Text("頂点 \(s.verts)　丸み \(Int(s.round.rounded()))%")
+                Text("色味 \(Int(s.hue.rounded()))°　濃さ \(Int(s.sat.rounded()))%")
+            } else {
+                Text("キーフレームがありません").foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .monospacedDigit()
+    }
+
+    // MARK: - パッドと値の対応づけ
+
+    private var positionX: Binding<Double> {
+        Binding(get: { store.editingState?.x ?? 0.5 },
+                set: { v in store.updateEditingState { $0.x = v } })
+    }
+    private var positionY: Binding<Double> {
+        Binding(get: { 1 - (store.editingState?.y ?? 0.5) },
+                set: { v in store.updateEditingState { $0.y = 1 - v } })
+    }
+    private var sizeX: Binding<Double> {
+        Binding(get: { ((store.editingState?.scale ?? 1.0) - 0.2) / 2.8 },
+                set: { v in store.updateEditingState { $0.scale = 0.2 + v * 2.8 } })
+    }
+    private var sizeY: Binding<Double> {
+        Binding(get: { ((store.editingState?.rot ?? 0) + 180) / 360 },
+                set: { v in store.updateEditingState { $0.rot = v * 360 - 180 } })
+    }
+    private var morphX: Binding<Double> {
+        Binding(get: { Double((store.editingState?.verts ?? 4) - 3) / 9.0 },
+                set: { v in
+                    store.updateEditingState { $0.verts = 3 + Int((v * 9).rounded()) }
+                })
+    }
+    private var morphY: Binding<Double> {
+        Binding(get: { (store.editingState?.round ?? 0) / 100 },
+                set: { v in store.updateEditingState { $0.round = v * 100 } })
+    }
+    private var colorX: Binding<Double> {
+        Binding(get: { (store.editingState?.hue ?? 0) / 360 },
+                set: { v in store.updateEditingState { $0.hue = v * 360 } })
+    }
+    private var colorY: Binding<Double> {
+        Binding(get: { (store.editingState?.sat ?? 0) / 100 },
+                set: { v in store.updateEditingState { $0.sat = v * 100 } })
+    }
+}
