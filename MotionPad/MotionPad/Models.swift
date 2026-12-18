@@ -13,6 +13,8 @@ struct AnimState: Codable, Equatable {
     var scaleX: Double = 1.0 // 横の大きさ 0.2〜3.0
     var scaleY: Double = 1.0 // 縦の大きさ 0.2〜3.0
     var rot: Double = 0.0    // 回転（度） -180〜180
+    var rotX: Double = 0.0   // 立体の縦回転（度） -180〜180。前後に傾ける
+    var rotY: Double = 0.0   // 立体の横回転（度） -180〜180。左右に回す
     var hue: Double = 200.0  // 色味 0〜360
     var sat: Double = 70.0   // 濃さ 0〜100
     var verts: Int = 4       // 頂点の数 3〜12
@@ -29,6 +31,8 @@ struct AnimState: Codable, Equatable {
             scaleX: lerp(scaleX, other.scaleX),
             scaleY: lerp(scaleY, other.scaleY),
             rot: lerp(rot, other.rot),
+            rotX: lerp(rotX, other.rotX),
+            rotY: lerp(rotY, other.rotY),
             hue: lerp(hue, other.hue),
             sat: lerp(sat, other.sat),
             verts: Int(lerp(Double(verts), Double(other.verts)).rounded()),
@@ -39,16 +43,18 @@ struct AnimState: Codable, Equatable {
     // 保存JSONの読み書き。初期実装では大きさが scale（横縦共通）だったため、
     // 古いファイルは scale を scaleX / scaleY の両方に読み替える。
     private enum CodingKeys: String, CodingKey {
-        case x, y, scaleX, scaleY, scale, rot, hue, sat, verts, round
+        case x, y, scaleX, scaleY, scale, rot, rotX, rotY, hue, sat, verts, round
     }
 
     init() {}
 
     init(x: Double, y: Double, scaleX: Double, scaleY: Double, rot: Double,
+         rotX: Double = 0, rotY: Double = 0,
          hue: Double, sat: Double, verts: Int, round: Double) {
         self.x = x; self.y = y
         self.scaleX = scaleX; self.scaleY = scaleY
-        self.rot = rot; self.hue = hue; self.sat = sat
+        self.rot = rot; self.rotX = rotX; self.rotY = rotY
+        self.hue = hue; self.sat = sat
         self.verts = verts; self.round = round
     }
 
@@ -60,6 +66,8 @@ struct AnimState: Codable, Equatable {
         scaleX = try c.decodeIfPresent(Double.self, forKey: .scaleX) ?? legacyScale ?? 1.0
         scaleY = try c.decodeIfPresent(Double.self, forKey: .scaleY) ?? legacyScale ?? 1.0
         rot = try c.decodeIfPresent(Double.self, forKey: .rot) ?? 0.0
+        rotX = try c.decodeIfPresent(Double.self, forKey: .rotX) ?? 0.0
+        rotY = try c.decodeIfPresent(Double.self, forKey: .rotY) ?? 0.0
         hue = try c.decodeIfPresent(Double.self, forKey: .hue) ?? 200.0
         sat = try c.decodeIfPresent(Double.self, forKey: .sat) ?? 70.0
         verts = try c.decodeIfPresent(Int.self, forKey: .verts) ?? 4
@@ -73,6 +81,8 @@ struct AnimState: Codable, Equatable {
         try c.encode(scaleX, forKey: .scaleX)
         try c.encode(scaleY, forKey: .scaleY)
         try c.encode(rot, forKey: .rot)
+        try c.encode(rotX, forKey: .rotX)
+        try c.encode(rotY, forKey: .rotY)
         try c.encode(hue, forKey: .hue)
         try c.encode(sat, forKey: .sat)
         try c.encode(verts, forKey: .verts)

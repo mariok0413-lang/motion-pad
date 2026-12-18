@@ -51,6 +51,11 @@ enum SceneRenderer {
 
         switch obj.kind {
         case .shape:
+            if obj.shape.isPseudo3D {
+                // 画面表示の3D回転の近似：回転角の cos で横・縦につぶす
+                ctx.scaleBy(x: CGFloat(cos(state.rotY * .pi / 180)),
+                            y: CGFloat(cos(state.rotX * .pi / 180)))
+            }
             let parts = ShapeGeometry.shapeParts(kind: obj.shape, center: .zero, radius: radius,
                                                  verts: state.verts, roundPercent: state.round)
             for part in parts {

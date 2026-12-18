@@ -53,7 +53,14 @@ struct StageView: View {
         ZStack {
             switch obj.kind {
             case .shape:
-                shapeView(obj: obj, state: state, radius: radius)
+                if obj.shape.isPseudo3D {
+                    // 立体は3D回転（横回転・縦回転）を奥行き感つきで効かせる
+                    shapeView(obj: obj, state: state, radius: radius)
+                        .rotation3DEffect(.degrees(state.rotY), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+                        .rotation3DEffect(.degrees(state.rotX), axis: (x: 1, y: 0, z: 0), perspective: 0.6)
+                } else {
+                    shapeView(obj: obj, state: state, radius: radius)
+                }
             case .text:
                 Text(obj.text.isEmpty ? "文字" : obj.text)
                     .font(.system(size: 54, weight: .bold))

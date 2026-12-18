@@ -257,9 +257,15 @@ struct PadsPanelView: View {
                                   bottomEdge: EdgeSliderConfig(
                                       label: "全体", binding: uniformScale, range: 0.2...3.0,
                                       display: { "\(Int(($0 * 100).rounded()))%" }))
-                        XYPadView(title: "変形", xLabel: "頂点", yLabel: "丸み",
-                                  xValue: morphX, yValue: morphY,
-                                  disabled: isMorphDisabled)
+                        // パッドの役割は、選んでいる物に合わせて切り替わる。
+                        // 立体を選んでいる間は「変形」ではなく「3D回転」になる。
+                        if isPseudo3DSelected {
+                            XYPadView(title: "3D回転", xLabel: "横回転", yLabel: "縦回転",
+                                      xValue: rotYPadding, yValue: rotXPadding)
+                        } else {
+                            XYPadView(title: "変形", xLabel: "頂点", yLabel: "丸み",
+                                      xValue: morphX, yValue: morphY)
+                        }
                         XYPadView(title: "色", xLabel: "色味", yLabel: "濃さ",
                                   xValue: colorX, yValue: colorY)
                     }
@@ -274,8 +280,8 @@ struct PadsPanelView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text("位置のパッドは、端の外までドラッグすると画面の外にも置けます")
                         .font(.caption).foregroundStyle(.secondary)
-                    if isMorphDisabled {
-                        Text("立体の図形では「変形」は効きません")
+                    if isPseudo3DSelected {
+                        Text("立体を選んでいる間、「変形」の場所は「3D回転」に切り替わります")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     readouts
@@ -288,7 +294,8 @@ struct PadsPanelView: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private var isMorphDisabled: Bool {
+    /// 立体（立方体・球・円柱）を選んでいるか。この間、変形パッドは3D回転パッドに切り替わる。
+    private var isPseudo3DSelected: Bool {
         guard let obj = store.selectedObject else { return false }
         return obj.kind == .shape && obj.shape.isPseudo3D
     }
@@ -328,7 +335,11 @@ struct PadsPanelView: View {
                 Text("位置　横 \(Int((s.x * 100).rounded()))%　縦 \(Int((s.y * 100).rounded()))%")
                 Text("大きさ　横 \(Int((s.scaleX * 100).rounded()))%　縦 \(Int((s.scaleY * 100).rounded()))%")
                 Text("回転 \(Int(s.rot.rounded()))°")
-                Text("頂点 \(s.verts)　丸み \(Int(s.round.rounded()))%")
+                if isPseudo3DSelected {
+                    Text("3D回転　横 \(Int(s.rotY.rounded()))°　縦 \(Int(s.rotX.rounded()))°")
+                } else {
+                    Text("頂点 \(s.verts)　丸み \(Int(s.round.rounded()))%")
+                }
                 Text("色味 \(Int(s.hue.rounded()))°　濃さ \(Int(s.sat.rounded()))%")
             } else {
                 Text("キーフレームがありません").foregroundStyle(.secondary)
@@ -355,6 +366,14 @@ struct PadsPanelView: View {
     private var sizeY: Binding<Double> {
         Binding(get: { ((store.editingState?.scaleY ?? 1.0) - 0.2) / 2.8 },
                 set: { v in store.updateEditingState { $0.scaleY = 0.2 + v * 2.8 } })
+    }
+    private var rotYPadding: Binding<Double> {
+        Binding(get: { ((store.editingState?.rotY ?? 0) + 180) / 360 },
+                set: { v in store.updateEditingState { $0.rotY = v * 360 - 180 } })
+    }
+    private var rotXPadding: Binding<Double> {
+        Binding(get: { ((store.editingState?.rotX ?? 0) + 180) / 360 },
+                set: { v in store.updateEditingState { $0.rotX = v * 360 - 180 } })
     }
     private var morphX: Binding<Double> {
         Binding(get: { Double((store.editingState?.verts ?? 4) - 3) / 9.0 },
