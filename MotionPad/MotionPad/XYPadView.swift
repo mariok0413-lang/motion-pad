@@ -22,6 +22,10 @@ struct XYPadView: View {
     /// 位置パッド専用：値が 0〜1 の外（-1.0〜2.0）まで出られるようにする。
     /// ステージの画面外に物を置くためのもの。
     var allowsOverflow: Bool = false
+    /// パッドの辺（右辺・下辺）に付ける追加のスライダー。
+    /// 1つのパッドで扱える値を増やすための仕組み。
+    var rightEdge: EdgeSliderConfig? = nil
+    var bottomEdge: EdgeSliderConfig? = nil
 
     /// ドラッグ開始時点の値（Shift固定の基準）と、固定中の軸。
     @State private var dragOrigin: (x: Double, y: Double)? = nil
@@ -42,6 +46,8 @@ struct XYPadView: View {
                 Text(xLabel).font(.caption2).foregroundStyle(.secondary)
                 Text(yLabel).font(.caption2).foregroundStyle(.secondary)
             }
+            HStack(alignment: .top, spacing: 6) {
+                VStack(spacing: 6) {
             GeometryReader { geo in
                 let w = geo.size.width
                 let h = geo.size.height
@@ -130,8 +136,98 @@ struct XYPadView: View {
                 )
             }
             .frame(height: 142)
+                    if let bottomEdge {
+                        EdgeSliderView(config: bottomEdge, vertical: false)
+                    }
+                }
+                if let rightEdge {
+                    EdgeSliderView(config: rightEdge, vertical: true)
+                        .frame(height: 142)
+                }
+            }
             .opacity(disabled ? 0.45 : 1.0)
         }
+    }
+}
+
+/// パッドの辺に付ける細いスライダーの設定。
+struct EdgeSliderConfig {
+    let label: String
+    let binding: Binding<Double>
+    let range: ClosedRange<Double>
+    let display: (Double) -> String
+}
+
+/// パッドの周り（辺）に置く細いスライダー。縦置き・横置き両対応。
+/// パッドの面のドラッグとは場所が分かれているので、取り合いにならない。
+struct EdgeSliderView: View {
+    let config: EdgeSliderConfig
+    let vertical: Bool
+
+    private var fraction: Double {
+        let span = config.range.upperBound - config.range.lowerBound
+        guard span > 0 else { return 0 }
+        return min(1, max(0, (config.binding.wrappedValue - config.range.lowerBound) / span))
+    }
+
+    var body: some View {
+        if vertical {
+            VStack(spacing: 3) {
+                GeometryReader { geo in
+                    track(size: geo.size)
+                }
+                .frame(width: 18)
+                Text(config.label)
+                    .font(.caption2).foregroundStyle(.secondary)
+                Text(config.display(config.binding.wrappedValue))
+                    .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+            }
+        } else {
+            HStack(spacing: 6) {
+                Text(config.label)
+                    .font(.caption2).foregroundStyle(.secondary)
+                GeometryReader { geo in
+                    track(size: geo.size)
+                }
+                .frame(height: 18)
+                Text(config.display(config.binding.wrappedValue))
+                    .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+    }
+
+    private func track(size: CGSize) -> some View {
+        let w = size.width
+        let h = size.height
+        let thumb: CGFloat = 14
+        let pos = vertical
+            ? CGPoint(x: w / 2, y: (1 - CGFloat(fraction)) * max(h - thumb, 0) + thumb / 2)
+            : CGPoint(x: CGFloat(fraction) * max(w - thumb, 0) + thumb / 2, y: h / 2)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Color.secondary.opacity(0.22))
+            Circle()
+                .fill(Color.accentColor)
+                .frame(width: thumb, height: thumb)
+                .shadow(radius: 1)
+                .position(pos)
+        }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { v in
+                    let f: Double
+                    if vertical {
+                        let usable = max(h - thumb, 1)
+                        f = 1 - Double(min(max(v.location.y - thumb / 2, 0), usable) / usable)
+                    } else {
+                        let usable = max(w - thumb, 1)
+                        f = Double(min(max(v.location.x - thumb / 2, 0), usable) / usable)
+                    }
+                    let span = config.range.upperBound - config.range.lowerBound
+                    config.binding.wrappedValue = config.range.lowerBound + f * span
+                }
+        )
     }
 }
 
@@ -154,14 +250,26 @@ struct PadsPanelView: View {
                                   xValue: positionX, yValue: positionY,
                                   allowsOverflow: true)
                         XYPadView(title: "サイズ", xLabel: "横", yLabel: "縦",
-                                  xValue: sizeX, yValue: sizeY)
+                                  xValue: sizeX, yValue: sizeY,
+                                  rightEdge: EdgeSliderConfig(
+                                      label: "回転", binding: rotation, range: -180...180,
+                                      display: { "\(Int($0.rounded()))°" }),
+                                  bottomEdge: EdgeSliderConfig(
+                                      label: "全体", binding: uniformScale, range: 0.2...3.0,
+                                      display: { "\(Int(($0 * 100).rounded()))%" }))
                         XYPadView(title: "変形", xLabel: "頂点", yLabel: "丸み",
                                   xValue: morphX, yValue: morphY,
                                   disabled: isMorphDisabled)
                         XYPadView(title: "色", xLabel: "色味", yLabel: "濃さ",
                                   xValue: colorX, yValue: colorY)
                     }
-                    rotationRow
+                    HStack {
+                        Spacer()
+                        Button("回転を0°に戻す") {
+                            store.updateEditingState { $0.rot = 0 }
+                        }
+                        .font(.caption)
+                    }
                     Text("Shiftを押しながらドラッグすると、横だけ／縦だけに固定できます")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("位置のパッドは、端の外までドラッグすると画面の外にも置けます")
@@ -185,25 +293,30 @@ struct PadsPanelView: View {
         return obj.kind == .shape && obj.shape.isPseudo3D
     }
 
-    // MARK: - 回転（サイズのパッドから独立させたスライダー）
-
-    private var rotationRow: some View {
-        HStack(spacing: 8) {
-            Text("回転").font(.subheadline).bold()
-            Slider(value: rotation, in: -180...180)
-            Text("\(Int((store.editingState?.rot ?? 0).rounded()))°")
-                .font(.caption).monospacedDigit()
-                .frame(width: 42, alignment: .trailing)
-            Button("0°に戻す") {
-                store.updateEditingState { $0.rot = 0 }
-            }
-            .font(.caption)
-        }
-    }
+    // MARK: - サイズパッドの辺スライダー（回転・全体の大きさ）
 
     private var rotation: Binding<Double> {
         Binding(get: { store.editingState?.rot ?? 0 },
                 set: { v in store.updateEditingState { $0.rot = v } })
+    }
+
+    /// 全体の大きさ：横と縦を同じ割合で拡縮する（横縦の比は保つ）。
+    /// 表示値は横と縦の平均。ドラッグすると、その比率で両方に掛け算する。
+    private var uniformScale: Binding<Double> {
+        Binding(
+            get: {
+                let s = store.editingState
+                return ((s?.scaleX ?? 1.0) + (s?.scaleY ?? 1.0)) / 2
+            },
+            set: { newValue in
+                store.updateEditingState { st in
+                    let current = (st.scaleX + st.scaleY) / 2
+                    guard current > 0.001 else { return }
+                    let factor = newValue / current
+                    st.scaleX = min(3.0, max(0.2, st.scaleX * factor))
+                    st.scaleY = min(3.0, max(0.2, st.scaleY * factor))
+                }
+            })
     }
 
     // MARK: - 値の読み取り表示
