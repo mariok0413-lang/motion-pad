@@ -231,6 +231,52 @@ struct EdgeSliderView: View {
     }
 }
 
+/// 数字で直接入力する欄。パッドで大まかに決めたあと、最後の詰めに使う。
+/// Enterか、欄の外をクリックした時点で確定し、範囲の外の値は丸める。
+struct NumberInputField: View {
+    let label: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var suffix: String = ""
+
+    @State private var text: String = ""
+    @FocusState private var isFocused: Bool
+
+    private func formatted(_ v: Double) -> String { "\(Int(v.rounded()))" }
+
+    private func commit() {
+        let cleaned = text.replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "％", with: "")
+            .replacingOccurrences(of: "%", with: "")
+        if let v = Double(cleaned) {
+            value = min(range.upperBound, max(range.lowerBound, v.rounded()))
+        }
+        text = formatted(value)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            TextField("", text: $text)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 58)
+                .font(.caption).monospacedDigit()
+                .focused($isFocused)
+                .onSubmit { commit() }
+                .onChange(of: isFocused) { _, focused in
+                    if !focused { commit() }
+                }
+                .onAppear { text = formatted(value) }
+                .onChange(of: value) { _, v in
+                    if !isFocused { text = formatted(v) }
+                }
+            if !suffix.isEmpty {
+                Text(suffix).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 /// 右側のパネル：4つのXYパッド＋「いまの値」表示＋イージングパッド。
 struct PadsPanelView: View {
     @EnvironmentObject var store: ProjectStore
@@ -280,6 +326,8 @@ struct PadsPanelView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Text("位置のパッドは、端の外までドラッグすると画面の外にも置けます")
                         .font(.caption).foregroundStyle(.secondary)
+                    Text("ステージの上でも物をドラッグして動かせます。Commandを押しながらだと中央や他の物に吸着し、Optionだとゆっくり動きます")
+                        .font(.caption).foregroundStyle(.secondary)
                     if isPseudo3DSelected {
                         Text("立体を選んでいる間、「変形」の場所は「3D回転」に切り替わります")
                             .font(.caption).foregroundStyle(.secondary)
@@ -326,27 +374,96 @@ struct PadsPanelView: View {
             })
     }
 
-    // MARK: - 値の読み取り表示
+    // MARK: - 値の表示と数字入力
 
+    /// 「いまの値」は数字でも直接変えられる（微調整用）。
     private var readouts: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("いまの値").font(.subheadline).bold()
-            if let s = store.editingState {
-                Text("位置　横 \(Int((s.x * 100).rounded()))%　縦 \(Int((s.y * 100).rounded()))%")
-                Text("大きさ　横 \(Int((s.scaleX * 100).rounded()))%　縦 \(Int((s.scaleY * 100).rounded()))%")
-                Text("回転 \(Int(s.rot.rounded()))°")
-                if isPseudo3DSelected {
-                    Text("3D回転　横 \(Int(s.rotY.rounded()))°　縦 \(Int(s.rotX.rounded()))°")
-                } else {
-                    Text("頂点 \(s.verts)　丸み \(Int(s.round.rounded()))%")
+        VStack(alignment: .leading, spacing: 6) {
+            Text("いまの値（数字でも変えられます）").font(.subheadline).bold()
+            if store.editingState != nil {
+                HStack(spacing: 10) {
+                    Text("位置").font(.caption).frame(width: 44, alignment: .leading)
+                    NumberInputField(label: "横", value: posXPercent, range: -100...200, suffix: "%")
+                    NumberInputField(label: "縦", value: posYPercent, range: -100...200, suffix: "%")
                 }
-                Text("色味 \(Int(s.hue.rounded()))°　濃さ \(Int(s.sat.rounded()))%")
+                HStack(spacing: 10) {
+                    Text("大きさ").font(.caption).frame(width: 44, alignment: .leading)
+                    NumberInputField(label: "横", value: scaleXPercent, range: 20...300, suffix: "%")
+                    NumberInputField(label: "縦", value: scaleYPercent, range: 20...300, suffix: "%")
+                }
+                HStack(spacing: 10) {
+                    Text("回転").font(.caption).frame(width: 44, alignment: .leading)
+                    NumberInputField(label: "", value: rotationField, range: -180...180, suffix: "°")
+                }
+                if isPseudo3DSelected {
+                    HStack(spacing: 10) {
+                        Text("3D回転").font(.caption).frame(width: 44, alignment: .leading)
+                        NumberInputField(label: "横", value: rotYField, range: -180...180, suffix: "°")
+                        NumberInputField(label: "縦", value: rotXField, range: -180...180, suffix: "°")
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        Text("変形").font(.caption).frame(width: 44, alignment: .leading)
+                        NumberInputField(label: "頂点", value: vertsField, range: 3...12)
+                        NumberInputField(label: "丸み", value: roundField, range: 0...100, suffix: "%")
+                    }
+                }
+                HStack(spacing: 10) {
+                    Text("色").font(.caption).frame(width: 44, alignment: .leading)
+                    NumberInputField(label: "色味", value: hueField, range: 0...360, suffix: "°")
+                    NumberInputField(label: "濃さ", value: satField, range: 0...100, suffix: "%")
+                }
             } else {
-                Text("キーフレームがありません").foregroundStyle(.secondary)
+                Text("キーフレームがありません").font(.caption).foregroundStyle(.secondary)
             }
         }
-        .font(.caption)
-        .monospacedDigit()
+    }
+
+    // MARK: - 数字入力用の対応づけ（表示は%や°に直した値でやり取りする）
+
+    private var posXPercent: Binding<Double> {
+        Binding(get: { (store.editingState?.x ?? 0.5) * 100 },
+                set: { v in store.updateEditingState { $0.x = v / 100 } })
+    }
+    private var posYPercent: Binding<Double> {
+        Binding(get: { (store.editingState?.y ?? 0.5) * 100 },
+                set: { v in store.updateEditingState { $0.y = v / 100 } })
+    }
+    private var scaleXPercent: Binding<Double> {
+        Binding(get: { (store.editingState?.scaleX ?? 1.0) * 100 },
+                set: { v in store.updateEditingState { $0.scaleX = v / 100 } })
+    }
+    private var scaleYPercent: Binding<Double> {
+        Binding(get: { (store.editingState?.scaleY ?? 1.0) * 100 },
+                set: { v in store.updateEditingState { $0.scaleY = v / 100 } })
+    }
+    private var rotationField: Binding<Double> {
+        Binding(get: { store.editingState?.rot ?? 0 },
+                set: { v in store.updateEditingState { $0.rot = v } })
+    }
+    private var rotYField: Binding<Double> {
+        Binding(get: { store.editingState?.rotY ?? 0 },
+                set: { v in store.updateEditingState { $0.rotY = v } })
+    }
+    private var rotXField: Binding<Double> {
+        Binding(get: { store.editingState?.rotX ?? 0 },
+                set: { v in store.updateEditingState { $0.rotX = v } })
+    }
+    private var vertsField: Binding<Double> {
+        Binding(get: { Double(store.editingState?.verts ?? 4) },
+                set: { v in store.updateEditingState { $0.verts = Int(v.rounded()) } })
+    }
+    private var roundField: Binding<Double> {
+        Binding(get: { store.editingState?.round ?? 0 },
+                set: { v in store.updateEditingState { $0.round = v } })
+    }
+    private var hueField: Binding<Double> {
+        Binding(get: { store.editingState?.hue ?? 0 },
+                set: { v in store.updateEditingState { $0.hue = v } })
+    }
+    private var satField: Binding<Double> {
+        Binding(get: { store.editingState?.sat ?? 0 },
+                set: { v in store.updateEditingState { $0.sat = v } })
     }
 
     // MARK: - パッドと値の対応づけ
